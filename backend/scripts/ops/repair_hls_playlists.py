@@ -7,11 +7,17 @@ Fixes playlists that were overwritten by the fallback dummy generator after a
 partially-successful FFmpeg transcode.
 
 Usage:
-    python repair_hls_playlists.py                          # Repair ALL videos with status=completed
-    python repair_hls_playlists.py --video-id <UUID>        # Repair a specific video
+    python scripts/ops/repair_hls_playlists.py                          # Repair ALL videos with status=completed
+    python scripts/ops/repair_hls_playlists.py --video-id <UUID>        # Repair a specific video
 """
 
 from __future__ import annotations
+
+import os
+import sys
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
 
 import argparse
 import asyncio
@@ -21,7 +27,7 @@ import subprocess
 import sys
 from uuid import UUID
 
-_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+_BACKEND_DIR = BACKEND_DIR
 if _BACKEND_DIR not in sys.path:
     sys.path.insert(0, _BACKEND_DIR)
 

@@ -1865,7 +1865,7 @@ ZePlay/
 │   ├── migrations/
 │   ├── tests/
 │   ├── storage/
-│   ├── import_video.py
+│   ├── scripts/            # ops/ (import_video.py, seed, repair), benchmarks/, validation/
 │   └── requirements.txt
 │
 ├── docs/

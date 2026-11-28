@@ -59,3 +59,12 @@ backend/alembic/versions/__pycache__/
 # Large standalone local binaries
 local_services/
 
+
+# Sample videos downloaded/used by backend/scripts/validation (not versioned)
+backend/*.mp4
+
+# Server, benchmark and tool logs
+*.log
+
+# Stray lockfile from running npm at the repo root (the frontend has its own)
+/package-lock.json

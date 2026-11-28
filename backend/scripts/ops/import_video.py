@@ -10,6 +10,12 @@ Reuses existing video storage, HLS processing, and movie catalog services.
 
 from __future__ import annotations
 
+import os
+import sys
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 import argparse
 import asyncio
 import os
@@ -21,7 +27,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+_BACKEND_DIR = BACKEND_DIR
 if _BACKEND_DIR not in sys.path:
     sys.path.insert(0, _BACKEND_DIR)
 
@@ -382,9 +388,9 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python import_video.py "D:\\Videos\\movie.mp4"
-  python import_video.py "D:\\Movies\\Avatar.mp4" --title "Avatar" --year 2009
-  python import_video.py "./samples/clip.mp4" --genre Action --description "Sample clip"
+  python scripts/ops/import_video.py "D:\\Videos\\movie.mp4"
+  python scripts/ops/import_video.py "D:\\Movies\\Avatar.mp4" --title "Avatar" --year 2009
+  python scripts/ops/import_video.py "./samples/clip.mp4" --genre Action --description "Sample clip"
         """,
     )
     parser.add_argument(

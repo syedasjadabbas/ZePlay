@@ -1,3 +1,9 @@
+import os
+import sys
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 import asyncio
 import os
 import sys
@@ -157,7 +163,7 @@ async def main():
     env["S3_BUCKET_NAME"] = ""
     server_process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(PORT)],
-        cwd="backend",
+        cwd=BACKEND_DIR,
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL

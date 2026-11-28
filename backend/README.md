@@ -76,10 +76,10 @@ Import local MP4 files directly from disk without using the Admin Dashboard:
 
 ```bash
 cd backend
-python import_video.py "D:\Videos\movie.mp4"
+python scripts/ops/import_video.py "D:\Videos\movie.mp4"
 ```
 
-See `import_video.py --help` for optional `--title`, `--year`, `--description`, and `--genre` flags.
+See `scripts/ops/import_video.py --help` for optional `--title`, `--year`, `--description`, and `--genre` flags.
 
 Requirements: FFmpeg on PATH, database configured in `.env`, Alembic migrations applied.
 

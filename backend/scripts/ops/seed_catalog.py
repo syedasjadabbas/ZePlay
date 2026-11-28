@@ -3,9 +3,9 @@ ZePlay Catalog Scale Testing Seeder — Stage 1
 Seeds exactly 1,000 generated catalog test movies.
 
 Usage:
-  python seed_catalog.py              # Seed 1,000 movies (idempotent)
-  python seed_catalog.py --cleanup    # Remove generated records only (is_generated=True)
-  python seed_catalog.py --count      # Print current counts and exit
+  python scripts/ops/seed_catalog.py              # Seed 1,000 movies (idempotent)
+  python scripts/ops/seed_catalog.py --cleanup    # Remove generated records only (is_generated=True)
+  python scripts/ops/seed_catalog.py --count      # Print current counts and exit
 
 Safety:
   - Never deletes real movies (is_generated=False)
@@ -13,6 +13,12 @@ Safety:
   - Bulk insertion in batches (no per-row ORM transactions)
   - Deterministic: random.seed(42) ensures reproducibility
 """
+
+import os
+import sys
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
 
 import sys
 import asyncio
@@ -26,7 +32,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 # Load settings
 import os
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, BACKEND_DIR)
 from app.config import settings
 from app.models.genre import movie_genres  # association table
 

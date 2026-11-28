@@ -1,12 +1,18 @@
 import os
 import sys
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
+import os
+import sys
 import sqlite3
 import uuid
 from urllib.parse import urlparse
 from datetime import datetime
 
 # Connection resolution from environment or defaults
-SQLITE_DB_PATH = os.getenv("SQLITE_DB_PATH", os.path.join(os.path.dirname(__file__), "local_zeplay.db"))
+SQLITE_DB_PATH = os.getenv("SQLITE_DB_PATH", os.path.join(BACKEND_DIR, "local_zeplay.db"))
 
 def get_postgres_dsn():
     url = os.getenv("POSTGRES_URL") or os.getenv("DATABASE_URL")
@@ -75,6 +81,10 @@ def clean_datetime(val):
     return val
 
 def migrate():
+    try:
+        import psycopg2  # only needed for this one-off migration
+    except ImportError:
+        raise SystemExit("psycopg2 is required for this migration: pip install psycopg2-binary")
     if not os.path.exists(SQLITE_DB_PATH):
         print(f"Source SQLite database not found at {SQLITE_DB_PATH}. Migration skipped.")
         return

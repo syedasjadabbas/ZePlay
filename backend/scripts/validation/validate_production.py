@@ -1,3 +1,9 @@
+import os
+import sys
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 import asyncio
 import os
 import sys
@@ -6,7 +12,7 @@ import httpx
 from datetime import datetime, timezone
 
 # Add parent directory to python path to import app modules
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(BACKEND_DIR)
 
 from app.config import settings
 from app.database import Base
@@ -216,7 +222,7 @@ async def main():
         
         # Upload video and process HLS (Blocks until FFmpeg transcoding completes)
         print("Uploading test video and processing HLS variants (will wait for FFmpeg)...")
-        test_video_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_video.mp4")
+        test_video_path = os.path.join(BACKEND_DIR, "test_video.mp4")
         with open(test_video_path, "rb") as vf:
             files = {"file": ("test_video.mp4", vf, "video/mp4")}
             data = {"movie_id": str(movie_id)}
@@ -249,8 +255,8 @@ async def main():
         print(f"PASS: Background transcoding completed. HLS URL is: {video_payload['hls_url']}")
         
         # Verify local storage file deletion (Replacing local storage dependency)
-        storage_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage", "videos", f"{video_id}.mp4")
-        hls_folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage", "videos", f"{video_id}_hls")
+        storage_file = os.path.join(BACKEND_DIR, "storage", "videos", f"{video_id}.mp4")
+        hls_folder = os.path.join(BACKEND_DIR, "storage", "videos", f"{video_id}_hls")
         print("Verifying local storage decoupling...")
         print(f"Checking deleted local MP4 path: {storage_file}")
         print(f"Checking deleted local HLS path: {hls_folder}")

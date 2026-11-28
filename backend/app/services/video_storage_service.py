@@ -168,7 +168,7 @@ async def import_video_from_disk(
 ) -> Video:
     """
     Import a video file from a local disk path into storage/videos and create a Video record.
-    Used by the development import_video.py CLI tool.
+    Used by the development CLI tool scripts/ops/import_video.py.
     """
     source_path = os.path.abspath(source_path)
     if not os.path.isfile(source_path):

@@ -1,5 +1,5 @@
 import uuid
-from migrate_sqlite_to_postgres import clean_uuid, clean_bool, clean_datetime
+from scripts.ops.migrate_sqlite_to_postgres import clean_uuid, clean_bool, clean_datetime
 
 def test_clean_uuid_int():
     # Test integer input (e.g. 1 from SQLite PK)

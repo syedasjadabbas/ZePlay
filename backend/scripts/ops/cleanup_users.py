@@ -1,10 +1,16 @@
 import os
+import sys
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
+import os
 import sqlite3
 from dotenv import load_dotenv
 
 def main():
     # Load .env
-    backend_dir = os.path.dirname(os.path.abspath(__file__))
+    backend_dir = BACKEND_DIR
     dotenv_path = os.path.join(backend_dir, ".env")
     load_dotenv(dotenv_path)
 

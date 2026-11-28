@@ -29,7 +29,7 @@ ZePlay Architecture
 - **Frontend Client**: React, TypeScript, Vite, Tailwind CSS, and HLS.js video player with automatic bitrate switching.
 - **Backend Application**: FastAPI (Python 3.11+) asynchronous REST API with structured dependency injection.
 - **Relational Database**: PostgreSQL with Alembic migrations, connection pooling, and optimized execution plans.
-- **Cache & Rate Limiting**: Redis for catalogue caching, session tokens, and request throttling.
+- **Cache, Queue & Rate Limiting**: Redis for catalogue caching, the transcoding job queue, and throttling of login/OTP/PIN attempts.
 - **Transcoding Pipeline**: FFmpeg CLI pipeline executing multi-rendition HLS encoding (1080p, 720p, 480p) with master playlist generation and fragmented MPEG-TS chunks.
 
 ---
@@ -39,7 +39,7 @@ ZePlay Architecture
 - **Adaptive Bitrate Streaming**: Multi-quality HLS delivery (1080p, 720p, 480p) allowing seamless playback adaptation to client network conditions.
 - **Background Transcoding Pipeline**: Asynchronous media processing generating master playlists, variant playlists, and video segment chunks.
 - **Catalog Management & Keyset Pagination**: Keyset cursor pagination over large catalogue datasets, eliminating `OFFSET` table scans.
-- **Authentication & Profile Controls**: JWT-based authentication, refresh tokens, role-based access control, and profile-specific PIN protection.
+- **Authentication & Profile Controls**: JWT access tokens, short-lived video-scoped playback tokens, verified Google sign-in, role-based access control, and hashed profile PINs.
 - **Search & Discovery**: Title, genre, and metadata filtering backed by indexed PostgreSQL queries and Redis caching.
 - **Studio Administration**: Management interface for media uploads, ingestion monitoring, playlist repair, and catalogue curation.
 
@@ -74,7 +74,7 @@ On a benchmark dataset of 100,017 catalogue items, shifting from standard offset
 
 ### Automated Test Coverage
 
-- **Backend Test Suite**: 59 / 59 passing tests (`backend/tests/`).
+- **Backend Test Suite**: 96 / 96 passing tests (`backend/tests/`).
 
 *Note: Benchmark figures reflect local benchmarking environments and represent measured system optimizations rather than hosted production capacity.*
 
@@ -87,10 +87,10 @@ ZePlay/
 ├── backend/
 │   ├── app/                # FastAPI routers, models, schemas, and services
 │   ├── alembic/            # Database schema migrations
-│   ├── tests/              # Backend test suite (59 passing tests)
+│   ├── tests/              # Backend test suite (96 passing tests)
 │   ├── requirements.txt    # Python dependencies
-│   ├── Dockerfile          # Backend container specification
-│   └── import_video.py     # Transcoding and ingestion script
+│   ├── Dockerfile          # Backend container specification (includes FFmpeg)
+│   └── scripts/            # ops/ (import_video, seed, repair), benchmarks/, validation/
 ├── frontend/
 │   ├── src/                # React components, pages, player, and API client
 │   ├── package.json        # Frontend dependencies
@@ -98,7 +98,7 @@ ZePlay/
 ├── docs/
 │   ├── FULL_README.md      # Unabridged architectural documentation (2,000+ lines)
 │   └── images/             # Architecture and UI diagrams
-├── docker-compose.yml       # Local PostgreSQL and Redis orchestration
+├── docker-compose.yml       # Local PostgreSQL, Redis, API, transcoding worker and frontend
 └── README.md
 ```
 
@@ -134,9 +134,16 @@ python -m venv venv
 source venv/bin/activate
 
 pip install -r requirements.txt
-cp .env.example .env
+cp .env.example .env   # then set JWT_SECRET_KEY (required)
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
+```
+
+Optional, in a second terminal: run the transcoding worker so uploads are processed outside the API process
+(without a live worker the API transcodes uploads itself, after responding):
+
+```bash
+python -m app.worker
 ```
 
 - API Documentation: [http://localhost:8000/docs](http://localhost:8000/docs)
