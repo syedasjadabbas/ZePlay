@@ -1,6 +1,12 @@
 import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Example secrets published in docs/tutorials (FastAPI docs, this repo's .env.example).
+_KNOWN_PUBLIC_JWT_SECRETS = {
+    "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7",
+    "your-super-secret-key-here-change-this",
+}
+
 class Settings(BaseSettings):
     PROJECT_NAME: str = "ZePlay API"
     DATABASE_URL: str
@@ -31,6 +37,24 @@ class Settings(BaseSettings):
     # Google OAuth/OpenID Settings
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_JWKS_URL: str = "https://www.googleapis.com/oauth2/v3/certs"
+
+    # Short-lived, video-scoped token embedded in HLS/MP4 URLs (never the account token)
+    PLAYBACK_TOKEN_EXPIRE_MINUTES: int = 360
+
+    # Brute-force protection for auth, OTP and PIN endpoints
+    RATE_LIMIT_ENABLED: bool = True
+
+    # Load-test helper: auto-verify emails starting with "loaduser_". Never enable in production.
+    LOADTEST_AUTO_VERIFY: bool = False
+
+    # CORS: comma-separated extra origins, plus a regex for local/LAN development origins.
+    # Set CORS_ORIGIN_REGEX to an empty string in production to allow only explicit origins.
+    CORS_ORIGINS: str = ""
+    CORS_ORIGIN_REGEX: str = (
+        r"^https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+        r"|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$"
+    )
 
     # Storage settings
     STORAGE_DIR: str = "storage/videos"
@@ -59,6 +83,16 @@ class Settings(BaseSettings):
 
     def __init__(self, **values):
         super().__init__(**values)
+
+        # Refuse to sign tokens with a publicly known or trivially short key: anyone holding
+        # it could mint a valid session for any user, including administrators.
+        secret = (self.JWT_SECRET_KEY or "").strip()
+        if secret in _KNOWN_PUBLIC_JWT_SECRETS or len(secret) < 32:
+            raise ValueError(
+                "JWT_SECRET_KEY is missing, too short (<32 chars) or a publicly known example value. "
+                "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
+            )
+
         # Synchronize bucket & CDN aliases
         if not self.S3_BUCKET and self.S3_BUCKET_NAME:
             self.S3_BUCKET = self.S3_BUCKET_NAME

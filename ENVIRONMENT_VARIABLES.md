@@ -10,7 +10,12 @@ Create a `.env` file in the `backend/` directory using the following keys:
 |---|---|---|---|
 | `PROJECT_NAME` | The title of the API platform | `ZePlay API` | `ZePlay Production API` |
 | `DATABASE_URL` | SQLAlchemy-compatible database connection string | `sqlite+aiosqlite:///./local_zeplay.db` | `postgresql+asyncpg://<user>:<password>@<host>:<port>/<db>` |
-| `JWT_SECRET_KEY` | Hex secret key used to sign JWT session tokens | `09d25e094faa6...` (predefined) | *Generate a strong secret* (`openssl rand -hex 32`) |
+| `JWT_SECRET_KEY` | Hex secret key used to sign JWT session tokens. **Required**; the server refuses to start with a key under 32 chars or a published example key | *Generate one* (`openssl rand -hex 32`) | *Generate a strong secret* (`openssl rand -hex 32`) |
+| `GOOGLE_CLIENT_ID` | OAuth client ID; Google ID tokens must be issued for this audience | — | Same value as the frontend `VITE_GOOGLE_CLIENT_ID` |
+| `RATE_LIMIT_ENABLED` | Throttle login, OTP, password-reset and PIN attempts | `true` | `true` |
+| `PLAYBACK_TOKEN_EXPIRE_MINUTES` | Lifetime of the video-scoped token placed in media URLs | `360` | `360` |
+| `CORS_ORIGINS` | Extra allowed browser origins (comma-separated); `FRONTEND_URL` is always allowed | — | — |
+| `CORS_ORIGIN_REGEX` | Regex of additional allowed origins; defaults to localhost/private-LAN for dev | private-LAN regex | empty string |
 | `JWT_ALGORITHM` | Algorithm used for JWT signatures | `HS256` | `HS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Lifetime of generated access token sessions | `11520` (8 days) | `1440` (24 hours) or shorter |
 | `FRONTEND_URL` | The URL of the React client application (used for CORS/emails) | `https://ze-play.vercel.app` | `https://ze-play.vercel.app` |

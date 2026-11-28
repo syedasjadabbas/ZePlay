@@ -42,7 +42,7 @@ def test_config_validation_s3_backend():
     with pytest.raises(ValueError, match="required S3 configuration"):
         Settings(
             DATABASE_URL="sqlite:///test.db",
-            JWT_SECRET_KEY="secret",
+            JWT_SECRET_KEY="test-only-jwt-secret-0000000000000000000000",
             STORAGE_BACKEND="s3",
             S3_BUCKET="",
             AWS_ACCESS_KEY_ID="",
@@ -53,7 +53,7 @@ def test_config_validation_s3_backend():
     # Local backend without S3 config should succeed
     s_local = Settings(
         DATABASE_URL="sqlite:///test.db",
-        JWT_SECRET_KEY="secret",
+        JWT_SECRET_KEY="test-only-jwt-secret-0000000000000000000000",
         STORAGE_BACKEND="local",
     )
     assert s_local.STORAGE_BACKEND == "local"

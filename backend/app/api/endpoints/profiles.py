@@ -12,6 +12,8 @@ from app.models.user_subscription import UserSubscription
 from app.models.subscription_plan import SubscriptionPlan
 from app.schemas.profile import ProfileCreate, ProfileResponse, ProfileUpdate, ProfilePinVerify
 from app.api import deps
+from app.core import security
+from app.core.rate_limit import enforce_rate_limit
 from app.services.audit_log_service import log_event
 
 router = APIRouter()
@@ -80,7 +82,7 @@ async def create_profile(
         avatar_url=profile_in.avatar_url or "🍿",
         is_kids_profile=profile_in.is_kids_profile or False,
         language_pref=profile_in.language_pref or "en",
-        pin=None if (profile_in.is_kids_profile or False) else profile_in.pin
+        pin=None if (profile_in.is_kids_profile or False or not profile_in.pin) else security.hash_pin(profile_in.pin)
     )
     db.add(db_profile)
     await db.commit()
@@ -120,6 +122,9 @@ async def update_profile(
     
     # Apply updates
     update_data = profile_in.model_dump(exclude_unset=True)
+    if "pin" in update_data:
+        new_pin = update_data.pop("pin")
+        profile.pin = security.hash_pin(new_pin) if new_pin else None
     for field, value in update_data.items():
         setattr(profile, field, value)
     
@@ -188,6 +193,11 @@ async def verify_profile_pin(
     db: AsyncSession = Depends(get_db)
 ):
     """Verify the PIN of a profile for access control."""
+    # 4-digit PINs have only 10,000 combinations, so attempts must be throttled.
+    await enforce_rate_limit(
+        "verify_pin", f"{current_user.user_id}:{profile_id}", limit=5, window_seconds=900
+    )
+
     result = await db.execute(
         select(Profile).filter(
             Profile.profile_id == profile_id,
@@ -204,12 +214,17 @@ async def verify_profile_pin(
     if not profile.pin:
         return {"success": True, "message": "Profile does not require a PIN."}
         
-    if profile.pin != verify_in.pin:
+    if not security.verify_pin(verify_in.pin, profile.pin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Incorrect profile PIN."
         )
-        
+
+    # Upgrade legacy plaintext PINs to a hash on first successful use.
+    if not security.is_hashed_pin(profile.pin):
+        profile.pin = security.hash_pin(verify_in.pin)
+        await db.commit()
+
     return {"success": True}
 
 

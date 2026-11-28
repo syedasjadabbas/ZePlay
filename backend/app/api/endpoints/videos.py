@@ -1,4 +1,5 @@
 import os
+import shutil
 from typing import Optional, List
 from uuid import UUID
 from fastapi import APIRouter, Depends, File, UploadFile, Form, Header, HTTPException, status, BackgroundTasks, Request
@@ -11,6 +12,8 @@ from app.services import video_storage_service, video_processing_service
 from app.services.audit_log_service import log_event
 from app.models.video import Video
 from app.api import deps
+from app.core import security
+from app.config import settings
 
 router = APIRouter()
 
@@ -38,6 +41,29 @@ def build_video_response(video: Video) -> dict:
         "created_at": video.created_at,
         "updated_at": video.updated_at
     }
+
+HLS_ALLOWED_EXTENSIONS = (".m3u8", ".ts", ".m4s", ".mp4", ".aac", ".vtt")
+
+
+def _safe_hls_path(hls_dir: str, file_path: str) -> str:
+    """Resolve an HLS asset path, refusing anything that escapes the video's HLS folder."""
+    normalized = file_path.replace("\\", "/")
+    parts = normalized.split("/")
+    if (
+        not normalized
+        or normalized.startswith("/")
+        or ":" in normalized
+        or any(part in ("", ".", "..") for part in parts)
+        or not normalized.lower().endswith(HLS_ALLOWED_EXTENSIONS)
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="HLS asset not found.")
+
+    base = os.path.realpath(hls_dir)
+    target = os.path.realpath(os.path.join(base, *parts))
+    if os.path.commonpath([base, target]) != base:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="HLS asset not found.")
+    return target
+
 
 @router.post("/admin/upload", response_model=VideoResponse, status_code=status.HTTP_201_CREATED)
 async def upload_video(
@@ -99,6 +125,19 @@ async def list_videos(
     videos = result.scalars().all()
     return [build_video_response(v) for v in videos]
 
+@router.post("/{video_id}/playback-token")
+async def create_playback_token(
+    video_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user = Depends(deps.verify_user_entitlement)
+):
+    """Issue a short-lived token, scoped to this video, for use in media URLs (?token=)."""
+    await video_storage_service.get_video_by_id(db, video_id)
+    return {
+        "token": security.create_playback_token(current_user.user_id, video_id),
+        "expires_in": settings.PLAYBACK_TOKEN_EXPIRE_MINUTES * 60,
+    }
+
 @router.get("/{video_id}", response_model=VideoResponse)
 async def get_video(
     video_id: UUID,
@@ -114,7 +153,7 @@ async def stream_video(
     video_id: UUID,
     range: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(deps.verify_user_entitlement)
+    current_user = Depends(deps.verify_stream_entitlement)
 ):
     """
     Stream raw video asset using HTTP 206 Partial Content range requests (MP4 Fallback).
@@ -127,7 +166,7 @@ async def get_hls_master_playlist(
     video_id: UUID,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(deps.verify_user_entitlement)
+    current_user = Depends(deps.verify_stream_entitlement)
 ):
     """
     Serves the HLS master/variant playlist file (.m3u8) for adaptive video playback.
@@ -187,14 +226,17 @@ async def get_hls_file(
     file_path: str,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(deps.verify_user_entitlement)
+    current_user = Depends(deps.verify_stream_entitlement)
 ):
     """
     Serves HLS files (variant playlists, segment chunks) supporting multi-bitrate subdirectory layouts.
     Propagates query authentication token to TS chunk segments.
     """
     video = await video_storage_service.get_video_by_id(db, video_id)
-    
+
+    # Reject traversal / unexpected file types before touching disk or redirecting
+    _safe_hls_path(os.sep + "hls", file_path)
+
     # CDN / S3 Redirect integration
     if video.master_playlist_url and video.master_playlist_url.startswith("http"):
         base_url = video.master_playlist_url.rsplit('/', 1)[0]
@@ -209,7 +251,7 @@ async def get_hls_file(
         hls_dir = video.hls_path
     else:
         hls_dir = canonical_hls_dir
-    target_path = os.path.join(hls_dir, file_path)
+    target_path = _safe_hls_path(hls_dir, file_path)
 
     if not os.path.exists(target_path):
         raise HTTPException(

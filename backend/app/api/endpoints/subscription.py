@@ -114,7 +114,11 @@ async def upgrade_subscription(
     current_user: User = Depends(deps.get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Upgrade user's subscription to the specified plan (default: premium)."""
+    """Upgrade user's subscription to the specified plan (default: premium).
+
+    Paid plans can only be activated through checkout (POST /api/payment/process);
+    this endpoint no longer grants them for free.
+    """
     if current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -122,6 +126,11 @@ async def upgrade_subscription(
         )
 
     new_plan = await _get_plan_by_name(db, upgrade_in.plan_name)
+    if new_plan.name != "free":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=f"Upgrading to '{new_plan.name}' requires checkout. Use /api/payment/process."
+        )
     sub = await _get_or_create_subscription(db, current_user)
 
     if sub.plan.name == new_plan.name and sub.status == "active":

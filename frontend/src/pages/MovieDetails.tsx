@@ -570,15 +570,32 @@ const MovieDetails: React.FC = () => {
     const isHls = rawUrl.includes('/hls/') || rawUrl.endsWith('.m3u8');
     const baseUrl = getFullPlaybackUrl(rawUrl);
     const token = getToken();
-    const streamUrl = token ? (baseUrl.includes('?') ? `${baseUrl}&token=${token}` : `${baseUrl}?token=${token}`) : baseUrl;
+    const videoIdMatch = rawUrl.match(/\/videos\/([0-9a-fA-F-]{36})\//);
 
     setStreamType(isHls ? 'HLS' : 'MP4');
 
     let hls: Hls | null = null;
+    let cancelled = false;
 
     const handleLoadedMetadata = () => {
       setIsPlayerLoading(false);
     };
+
+    const startPlayback = async () => {
+    // Media URLs carry a short-lived token scoped to this video, never the account token.
+    let playbackToken: string | null = null;
+    if (token && videoIdMatch) {
+      try {
+        const res = await api.post(`/videos/${videoIdMatch[1]}/playback-token`);
+        playbackToken = res.data?.token || null;
+      } catch (err) {
+        console.warn('Failed to obtain playback token', err);
+      }
+    }
+    if (cancelled) return;
+    const streamUrl = playbackToken
+      ? (baseUrl.includes('?') ? `${baseUrl}&token=${playbackToken}` : `${baseUrl}?token=${playbackToken}`)
+      : baseUrl;
 
     if (isHls && Hls.isSupported()) {
       hls = new Hls({
@@ -644,6 +661,8 @@ const MovieDetails: React.FC = () => {
       videoRef.current.src = streamUrl;
       videoRef.current.addEventListener('loadedmetadata', handleLoadedMetadata);
     }
+    };
+    startPlayback();
 
     // Interval to automatically save progress every 5 seconds
     const interval = setInterval(() => {
@@ -653,6 +672,7 @@ const MovieDetails: React.FC = () => {
     }, 5000);
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       if (videoRef.current) {
         saveProgress(videoRef.current.currentTime, videoRef.current.duration || (movie.duration_minutes * 60));

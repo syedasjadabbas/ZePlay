@@ -1,3 +1,8 @@
+import os
+
+# Tests must not depend on a developer's local .env for the signing key.
+os.environ.setdefault("JWT_SECRET_KEY", "test-only-jwt-secret-" + "0" * 40)
+
 import asyncio
 import uuid
 from datetime import datetime, timezone
@@ -75,6 +80,13 @@ async def db_engine():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _disable_rate_limits(monkeypatch):
+    """Most tests log in many times from one client; rate-limit tests re-enable it explicitly."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
 
 
 @pytest.fixture

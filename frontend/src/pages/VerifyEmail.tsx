@@ -31,13 +31,19 @@ const VerifyEmail: React.FC = () => {
       setMessage('Please enter a valid 6-digit OTP code.');
       return;
     }
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setStatus('error');
+      setMessage('Please enter the email address the code was sent to.');
+      return;
+    }
 
     setLoading(true);
     setStatus('verifying');
     setMessage('');
 
     try {
-      const response = await api.post('/auth/verify-email', { token: cleanCode });
+      const response = await api.post('/auth/verify-email', { email: cleanEmail, token: cleanCode });
       setStatus('success');
       setMessage(response.data.message || 'Email verified successfully!');
 

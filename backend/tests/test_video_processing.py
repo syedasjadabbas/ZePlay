@@ -23,7 +23,7 @@ async def create_test_token(client: AsyncClient, db_session: AsyncSession, email
     tokens = res.scalars().all()
     token = tokens[-1].token if tokens else ""
     
-    await client.post("/api/auth/verify-email", json={"token": token})
+    await client.post("/api/auth/verify-email", json={"email": email, "token": token})
     login_res = await client.post("/api/auth/login", data={"username": email, "password": "Password123!"})
     return login_res.json()["access_token"]
 

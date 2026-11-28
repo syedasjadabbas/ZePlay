@@ -48,10 +48,17 @@ const ResetPassword: React.FC = () => {
       return;
     }
 
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Please enter the email address the reset code was sent to.');
+      return;
+    }
+
     setLoading(true);
 
     try {
       await api.post('/auth/reset-password', {
+        email: cleanEmail,
         token: cleanOtp,
         new_password: newPassword,
       });

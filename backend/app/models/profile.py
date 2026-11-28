@@ -23,7 +23,7 @@ class Profile(Base):
     avatar_url = Column(String, nullable=True)
     is_kids_profile = Column(Boolean, default=False, nullable=False)
     language_pref = Column(String, default="en", nullable=False)
-    pin = Column(String(4), nullable=True)
+    pin = Column(String(100), nullable=True)  # bcrypt hash (legacy rows may hold plaintext)
     
     created_at = Column(
         DateTime(timezone=True),

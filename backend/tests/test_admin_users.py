@@ -17,7 +17,7 @@ async def create_admin_and_regular_users(client: AsyncClient, db_session: AsyncS
     for tr in res1.scalars().all():
         u = (await db_session.execute(select(User).filter(User.user_id == tr.user_id))).scalars().first()
         if u and u.email == "admin_test@example.com":
-            await client.post("/api/auth/verify-email", json={"token": tr.token})
+            await client.post("/api/auth/verify-email", json={"email": u.email, "token": tr.token})
             u.is_admin = True
             await db_session.commit()
             break
@@ -35,7 +35,7 @@ async def create_admin_and_regular_users(client: AsyncClient, db_session: AsyncS
     for tr in res2.scalars().all():
         u = (await db_session.execute(select(User).filter(User.user_id == tr.user_id))).scalars().first()
         if u and u.email == "regular_test@example.com":
-            await client.post("/api/auth/verify-email", json={"token": tr.token})
+            await client.post("/api/auth/verify-email", json={"email": u.email, "token": tr.token})
             regular_user_id = u.user_id
             break
 

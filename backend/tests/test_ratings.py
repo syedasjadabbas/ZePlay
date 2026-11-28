@@ -23,7 +23,7 @@ async def create_user_and_profile(client: AsyncClient, db_session: AsyncSession,
             my_token = tr.token
             break
 
-    await client.post("/api/auth/verify-email", json={"token": my_token})
+    await client.post("/api/auth/verify-email", json={"email": email, "token": my_token})
     login_res = await client.post("/api/auth/login", data={"username": email, "password": "Password123!"})
     token = login_res.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}

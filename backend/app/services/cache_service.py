@@ -150,6 +150,26 @@ class CacheService:
             "expires_at": time.time() + ttl
         }
 
+    async def incr(self, key: str, ttl: int) -> int:
+        """Atomically increment a counter; the TTL starts on the first increment (fixed window)."""
+        if await self._check_redis():
+            try:
+                count = await self._redis_client.incr(key)
+                if count == 1:
+                    await self._redis_client.expire(key, ttl)
+                return int(count)
+            except Exception as e:
+                logger.warning(f"Redis incr error on key '{key}': {e}")
+                self._redis_available = False
+
+        now = time.time()
+        item = self._memory_cache.get(key)
+        if not item or item["expires_at"] <= now:
+            item = {"value": 0, "expires_at": now + ttl}
+        item["value"] = int(item["value"]) + 1
+        self._memory_cache[key] = item
+        return item["value"]
+
     async def invalidate_pattern(self, pattern: str) -> int:
         """Invalidate all keys matching pattern (e.g. 'catalog:*', 'rec:*')."""
         removed_count = 0

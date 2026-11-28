@@ -1,6 +1,6 @@
 import secrets
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
@@ -21,6 +21,8 @@ from app.schemas.user import (
     GoogleAuthRequest
 )
 from app.core import security
+from app.core.google_auth import verify_google_id_token, GoogleTokenError
+from app.core.rate_limit import enforce_rate_limit, client_ip
 from app.api import deps
 from app.services.email_service import send_verification_email, send_password_reset_email
 from app.services.audit_log_service import log_event
@@ -33,9 +35,12 @@ router = APIRouter()
 async def register(
     user_in: UserCreate,
     background_tasks: BackgroundTasks,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """Register a new user account (unverified by default)."""
+    await enforce_rate_limit("register:ip", client_ip(request), limit=10, window_seconds=3600)
+
     # Check for existing email
     result = await db.execute(select(User).filter(User.email == user_in.email))
     existing_user = result.scalars().first()
@@ -51,8 +56,8 @@ async def register(
         email=user_in.email,
         name=user_in.name,
         password_hash=hashed_password,
-        subscription_plan=user_in.subscription_plan or "free",
-        is_verified=True if user_in.email.startswith("loaduser_") else False
+        subscription_plan="free",
+        is_verified=bool(settings.LOADTEST_AUTO_VERIFY and user_in.email.startswith("loaduser_"))
     )
 
     db.add(db_user)
@@ -113,10 +118,14 @@ async def register(
 
 @router.post("/login", response_model=Token)
 async def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db)
 ):
     """OAuth2 compatible token login, retrieve access token (requires verified email)."""
+    await enforce_rate_limit("login:ip", client_ip(request), limit=30, window_seconds=300)
+    await enforce_rate_limit("login:email", form_data.username, limit=10, window_seconds=900)
+
     # Lookup user by email
     result = await db.execute(select(User).filter(User.email == form_data.username))
     user = result.scalars().first()
@@ -151,14 +160,23 @@ async def get_me(current_user: User = Depends(deps.get_current_user)):
     return current_user
 
 @router.post("/verify-email")
-async def verify_email(payload: EmailVerifyRequest, db: AsyncSession = Depends(get_db)):
-    """Verifies a user email using 6-digit OTP code."""
+async def verify_email(payload: EmailVerifyRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    """Verifies a user email using the 6-digit OTP code sent to that address."""
+    await enforce_rate_limit("verify_email:ip", client_ip(request), limit=30, window_seconds=900)
+    await enforce_rate_limit("verify_email:email", payload.email, limit=5, window_seconds=900)
+
     raw_token = payload.token.strip()
-    result = await db.execute(
-        select(EmailVerificationToken).filter(EmailVerificationToken.token == raw_token)
-    )
-    token_record = result.scalars().first()
-    
+    token_record = None
+    owner = (await db.execute(select(User).filter(User.email == payload.email))).scalars().first()
+    if owner:
+        result = await db.execute(
+            select(EmailVerificationToken).filter(
+                EmailVerificationToken.user_id == owner.user_id,
+                EmailVerificationToken.token == raw_token,
+            )
+        )
+        token_record = result.scalars().first()
+
     if not token_record:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -195,9 +213,13 @@ async def verify_email(payload: EmailVerifyRequest, db: AsyncSession = Depends(g
 async def resend_verification(
     payload: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """Resends a new 6-digit verification OTP code to user's email."""
+    await enforce_rate_limit("send_otp:ip", client_ip(request), limit=10, window_seconds=900)
+    await enforce_rate_limit("send_otp:email", payload.email, limit=3, window_seconds=900)
+
     result = await db.execute(select(User).filter(User.email == payload.email))
     user = result.scalars().first()
     
@@ -230,9 +252,13 @@ async def resend_verification(
 async def forgot_password(
     payload: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """Initiates password reset process using 6-digit OTP code."""
+    await enforce_rate_limit("send_reset:ip", client_ip(request), limit=10, window_seconds=900)
+    await enforce_rate_limit("send_reset:email", payload.email, limit=3, window_seconds=900)
+
     result = await db.execute(select(User).filter(User.email == payload.email))
     user = result.scalars().first()
     
@@ -263,12 +289,21 @@ async def forgot_password(
     }
 
 @router.post("/reset-password")
-async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
-    """Resets user password using reset token."""
-    result = await db.execute(
-        select(PasswordResetToken).filter(PasswordResetToken.token == payload.token)
-    )
-    token_record = result.scalars().first()
+async def reset_password(payload: ResetPasswordRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    """Resets user password using the 6-digit reset code sent to that address."""
+    await enforce_rate_limit("reset_password:ip", client_ip(request), limit=30, window_seconds=900)
+    await enforce_rate_limit("reset_password:email", payload.email, limit=5, window_seconds=900)
+
+    token_record = None
+    owner = (await db.execute(select(User).filter(User.email == payload.email))).scalars().first()
+    if owner:
+        result = await db.execute(
+            select(PasswordResetToken).filter(
+                PasswordResetToken.user_id == owner.user_id,
+                PasswordResetToken.token == payload.token.strip(),
+            )
+        )
+        token_record = result.scalars().first()
     
     if not token_record:
         raise HTTPException(
@@ -310,6 +345,8 @@ async def change_password(
     db: AsyncSession = Depends(get_db)
 ):
     """Changes password for the currently authenticated user."""
+    await enforce_rate_limit("change_password:user", str(current_user.user_id), limit=5, window_seconds=900)
+
     # 1. Verify current password
     if not security.verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(
@@ -335,32 +372,42 @@ async def change_password(
 @router.post("/google", response_model=Token)
 async def google_auth(
     auth_data: GoogleAuthRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """
     Authenticate or register user using a Google OAuth / OpenID Connect ID token.
-    Validates token payload, links matching verified email accounts, or registers a new user.
+    The token signature, audience, issuer and expiry are verified against Google's keys
+    before any account is linked or created.
     """
-    token_str = auth_data.id_token
+    await enforce_rate_limit("google:ip", client_ip(request), limit=20, window_seconds=300)
+
+    token_str = (auth_data.id_token or "").strip()
     if not token_str:
         raise HTTPException(status_code=400, detail="Missing Google ID token.")
 
-    from jose import jwt as jose_jwt
     try:
-        payload = jose_jwt.get_unverified_claims(token_str)
-        email = payload.get("email")
-        name = payload.get("name") or payload.get("given_name") or (email.split("@")[0] if email else "Google User")
-        if not email:
-            raise HTTPException(status_code=400, detail="Invalid Google token: missing email claim.")
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to process Google token: {str(e)}")
+        payload = await verify_google_id_token(token_str)
+    except GoogleTokenError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+
+    email = payload["email"]
+    name = payload.get("name") or payload.get("given_name") or email.split("@")[0]
 
     # Account linking or creation
     result = await db.execute(select(User).filter(User.email == email))
     db_user = result.scalars().first()
 
     if db_user:
+        if not db_user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account has been disabled."
+            )
         if not db_user.is_verified:
+            # The password on an unverified account was never proven to belong to the
+            # mailbox owner (someone may have pre-registered this address), so replace it.
+            db_user.password_hash = security.get_password_hash(secrets.token_urlsafe(32))
             db_user.is_verified = True
             await db.commit()
             await db.refresh(db_user)

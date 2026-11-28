@@ -10,7 +10,10 @@ class UserBase(BaseModel):
     subscription_plan: Optional[str] = "free"
 
 # Inbound creation schema
-class UserCreate(UserBase):
+class UserCreate(BaseModel):
+    # No subscription_plan here: new accounts always start on Free, upgrades go through checkout.
+    email: EmailStr
+    name: str
     password: str = Field(..., min_length=8, description="User password (min 8 characters)")
 
 # Inbound update schema
@@ -41,12 +44,15 @@ class TokenData(BaseModel):
 
 # New Verification and Password Reset Schemas
 class EmailVerifyRequest(BaseModel):
+    # The code is only checked against this account, so it can't be brute-forced globally.
+    email: EmailStr
     token: str
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 class ResetPasswordRequest(BaseModel):
+    email: EmailStr
     token: str
     new_password: str = Field(..., min_length=8, description="New password (min 8 characters)")
 

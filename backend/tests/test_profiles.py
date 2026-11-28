@@ -32,7 +32,7 @@ async def create_test_user_and_get_token(client: AsyncClient, db_session: AsyncS
         
     await client.post(
         "/api/auth/verify-email",
-        json={"token": my_token}
+        json={"email": email, "token": my_token}
     )
     
     login_response = await client.post(
@@ -77,8 +77,14 @@ async def test_profile_crud_operations(client: AsyncClient, db_session: AsyncSes
     
     # Upgrade to Premium so we can create a 2nd profile (Free is limited to 1)
     upgrade_resp = await client.post(
-        "/api/subscription/upgrade",
-        json={"plan_name": "premium"},
+        "/api/payment/process",
+        json={
+            "cardholder_name": "Test User",
+            "card_number": "4242 4242 4242 4242",
+            "expiry": "12/30",
+            "cvv": "123",
+            "plan_name": "premium",
+        },
         headers=headers,
     )
     assert upgrade_resp.status_code == 200
@@ -106,8 +112,14 @@ async def test_profile_creation_limit(client: AsyncClient, db_session: AsyncSess
 
     # Upgrade to Premium so we can test the 4-profile ceiling
     upgrade_resp = await client.post(
-        "/api/subscription/upgrade",
-        json={"plan_name": "premium"},
+        "/api/payment/process",
+        json={
+            "cardholder_name": "Test User",
+            "card_number": "4242 4242 4242 4242",
+            "expiry": "12/30",
+            "cvv": "123",
+            "plan_name": "premium",
+        },
         headers=headers,
     )
     assert upgrade_resp.status_code == 200

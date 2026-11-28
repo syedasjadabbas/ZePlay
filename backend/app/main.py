@@ -20,14 +20,18 @@ origins = [
     "http://127.0.0.1:5173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    *settings.CORS_ORIGINS.split(","),
 ]
-origins = [org.rstrip("/") for org in origins if org]
+origins = [org.strip().rstrip("/") for org in origins if org and org.strip()]
 
+# Auth uses bearer tokens in the Authorization header (no cookies), so credentialed
+# CORS is not needed. Only listed origins, plus local/LAN dev origins matched by
+# CORS_ORIGIN_REGEX, may call the API from a browser.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"http://.*",
-    allow_credentials=True,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -50,7 +54,12 @@ app.mount("/static", StaticFiles(directory=static_path), name="static")
 async def startup_event():
     """Initialize cache service and validate database connection on application startup."""
     logger = logging.getLogger("uvicorn")
-    logger.info(f"Database URL in use: {settings.DATABASE_URL}")
+    from sqlalchemy.engine import make_url
+    try:
+        safe_db_url = make_url(settings.DATABASE_URL).render_as_string(hide_password=True)
+    except Exception:
+        safe_db_url = "<unparseable DATABASE_URL>"
+    logger.info(f"Database URL in use: {safe_db_url}")
     
     # Validate database connectivity and ensure tables exist
     try:

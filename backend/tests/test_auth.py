@@ -51,7 +51,7 @@ async def test_login_user(client: AsyncClient, db_session: AsyncSession):
     # Verify email
     verify_response = await client.post(
         "/api/auth/verify-email",
-        json={"token": token_rec.token}
+        json={"email": "login@example.com", "token": token_rec.token}
     )
     assert verify_response.status_code == 200
     
@@ -95,7 +95,7 @@ async def test_get_current_user_authorized(client: AsyncClient, db_session: Asyn
         
     await client.post(
         "/api/auth/verify-email",
-        json={"token": my_token}
+        json={"email": "me@example.com", "token": my_token}
     )
     
     # Login
@@ -132,7 +132,7 @@ async def test_change_password_success(client: AsyncClient, db_session: AsyncSes
             my_token = tr.token
             break
             
-    await client.post("/api/auth/verify-email", json={"token": my_token})
+    await client.post("/api/auth/verify-email", json={"email": "changepwd@example.com", "token": my_token})
     
     # 2. Login
     login_response = await client.post(
@@ -185,7 +185,7 @@ async def test_change_password_failures(client: AsyncClient, db_session: AsyncSe
         if u and u.email == "changepwdfail@example.com":
             my_token = tr.token
             break
-    await client.post("/api/auth/verify-email", json={"token": my_token})
+    await client.post("/api/auth/verify-email", json={"email": "changepwdfail@example.com", "token": my_token})
     
     login_response = await client.post(
         "/api/auth/login",
@@ -247,7 +247,7 @@ async def test_forgot_password_and_reset_via_otp(client: AsyncClient, db_session
     verify_token_rec = res_verify.scalars().first()
     await client.post(
         "/api/auth/verify-email",
-        json={"token": verify_token_rec.token}
+        json={"email": "forgot@example.com", "token": verify_token_rec.token}
     )
     
     # 2. Trigger forgot password
@@ -268,6 +268,7 @@ async def test_forgot_password_and_reset_via_otp(client: AsyncClient, db_session
     reset_response = await client.post(
         "/api/auth/reset-password",
         json={
+            "email": "forgot@example.com",
             "token": reset_token_rec.token,
             "new_password": "NewPassword123!"
         }

@@ -32,7 +32,7 @@ async def create_test_user_and_get_token(client: AsyncClient, db_session: AsyncS
             
     await client.post(
         "/api/auth/verify-email",
-        json={"token": my_token}
+        json={"email": email, "token": my_token}
     )
     
     login_response = await client.post(

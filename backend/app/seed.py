@@ -193,10 +193,15 @@ async def seed_data():
         admin_res = await db.execute(select(User).filter(User.email == admin_email))
         admin_user = admin_res.scalars().first()
         if not admin_user:
+            # Never seed a well-known password: use SEED_ADMIN_PASSWORD or a random one.
+            import os, secrets
+            admin_password = os.environ.get("SEED_ADMIN_PASSWORD") or secrets.token_urlsafe(16)
+            if not os.environ.get("SEED_ADMIN_PASSWORD"):
+                print(f"Seeded admin {admin_email} with generated password: {admin_password}")
             admin_user = User(
                 email=admin_email,
                 name="ZePlay Admin",
-                password_hash=security.get_password_hash("admin123"),
+                password_hash=security.get_password_hash(admin_password),
                 subscription_plan="premium",
                 is_verified=True,
                 is_admin=True
