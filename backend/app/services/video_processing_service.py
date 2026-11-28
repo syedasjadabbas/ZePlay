@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.models.video import Video
 from app.database import get_db
+from app.config import settings
+from app.services import video_storage_service
 
 def get_ffmpeg_path() -> Optional[str]:
     """Locates FFmpeg executable on the host system."""
@@ -243,8 +245,10 @@ async def process_video_to_hls(db: AsyncSession, video_id: UUID) -> Video:
     await db.commit()
     await db.refresh(video)
 
-    video_dir = os.path.dirname(video.storage_path)
-    hls_dir = os.path.join(video_dir, f"{video.video_id}_hls")
+    # Always write HLS output under the configured storage root (the same place the
+    # playback routes read from). Deriving it from storage_path broke when a Windows
+    # path stored in the DB was processed on Linux/WSL, creating junk "E:\..." folders.
+    hls_dir = os.path.join(video_storage_service.get_storage_path(), f"{video.video_id}_hls")
     os.makedirs(hls_dir, exist_ok=True)
     master_m3u8_path = os.path.join(hls_dir, "master.m3u8")
 
@@ -378,23 +382,26 @@ async def process_video_to_hls(db: AsyncSession, video_id: UUID) -> Video:
             print(f"ABR FFmpeg processing exception: {err}")
 
     # Fallback: check if real segments already exist on disk from a partial encode
+    failure_reason = None
     if not processed_successfully:
         real_segments_found = _repair_playlists_from_existing_segments(hls_dir, ffmpeg_bin)
         if real_segments_found:
             print(f"[REPAIR] Recovered playlists from {real_segments_found} existing segments (partial encode)")
             processed_successfully = True
-        elif not _has_real_segments(hls_dir):
-            # True fallback: no real segments at all — generate dummy assets for dev/test
+        elif settings.HLS_PLACEHOLDER_FALLBACK and not _has_real_segments(hls_dir):
+            # Dev/test only: a test-pattern stream so the player can be exercised without FFmpeg.
+            print(f"[FALLBACK] HLS_PLACEHOLDER_FALLBACK is on: generating placeholder HLS for {video_id}")
             generate_fallback_hls_assets(hls_dir, video)
             processed_successfully = True
+        elif not ffmpeg_bin:
+            failure_reason = "FFmpeg is not installed on the server, so the video could not be transcoded."
+        elif not os.path.exists(video.storage_path):
+            failure_reason = "The uploaded source file is missing from storage."
         else:
-            # Real segments exist but playlist repair returned 0. Skipping dummy fallback.
-            print(f"[WARN] Real segments exist but playlist repair returned 0. Skipping dummy fallback.")
-            processed_successfully = True
+            failure_reason = "FFmpeg could not transcode this file (unsupported or corrupt video)."
 
     if processed_successfully:
         from app.services.s3_storage_service import s3_storage
-        from app.config import settings
 
         is_s3_enabled = (settings.STORAGE_BACKEND.lower() == "s3" and s3_storage.s3_client and s3_storage.bucket_name) or settings.MOCK_S3
 
@@ -446,7 +453,7 @@ async def process_video_to_hls(db: AsyncSession, video_id: UUID) -> Video:
                 movie.video_url = video.master_playlist_url
     else:
         video.status = "failed"
-        video.error_message = "Failed to generate HLS segments."
+        video.error_message = failure_reason or "Failed to generate HLS segments."
 
     await db.commit()
     await db.refresh(video)
@@ -458,14 +465,18 @@ _active_job_ids = set()
 async def process_video_in_background(video_id: UUID) -> None:
     """
     Entrypoint for background processing triggers.
-    Enqueues the job into Redis JobQueueService and executes transcoding.
-    Uses distributed Redis locking for cross-process deduplication.
+
+    If a worker (python -m app.worker) is alive, the job goes to the Redis queue and
+    the API process does no transcoding. Otherwise it is transcoded here, after the
+    response, as a fallback for single-process deployments. Never both.
     """
     vid_str = str(video_id)
     from app.services.job_queue_service import job_queue
 
-    # Enqueue to durable Redis queue
-    await job_queue.enqueue_job(video_id)
+    if await job_queue.has_active_workers():
+        await job_queue.enqueue_job(video_id)
+        print(f"[JOB_QUEUE] Video {vid_str} handed to the worker queue.")
+        return
 
     # Acquire distributed lock to prevent duplicate concurrent processing
     locked = await job_queue.acquire_lock(vid_str, worker_id="fastapi_background_task", ttl_seconds=600)

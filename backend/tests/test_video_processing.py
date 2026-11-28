@@ -27,7 +27,11 @@ async def create_test_token(client: AsyncClient, db_session: AsyncSession, email
     login_res = await client.post("/api/auth/login", data={"username": email, "password": "Password123!"})
     return login_res.json()["access_token"]
 
-async def test_hls_processing_and_endpoints(client: AsyncClient, db_session: AsyncSession):
+async def test_hls_processing_and_endpoints(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # The upload below is fake bytes, not a real video: exercise the pipeline wiring with
+    # the dev/test placeholder stream rather than real FFmpeg output.
+    from app.config import settings
+    monkeypatch.setattr(settings, "HLS_PLACEHOLDER_FALLBACK", True)
     token = await create_test_token(client, db_session, "hlstester@example.com", is_admin=True)
     headers = {"Authorization": f"Bearer {token}"}
 

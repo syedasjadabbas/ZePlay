@@ -31,7 +31,10 @@ async def create_admin_token(client: AsyncClient, db_session: AsyncSession, emai
     login_res = await client.post("/api/auth/login", data={"username": email, "password": "Password123!"})
     return login_res.json()["access_token"]
 
-async def test_duplicate_upload_same_filename_rejected(client: AsyncClient, db_session: AsyncSession):
+async def test_duplicate_upload_same_filename_rejected(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # Fake bytes: use the placeholder stream so the first upload completes, as a real one would.
+    from app.config import settings
+    monkeypatch.setattr(settings, "HLS_PLACEHOLDER_FALLBACK", True)
     token = await create_admin_token(client, db_session, "dup1@example.com")
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -48,7 +51,10 @@ async def test_duplicate_upload_same_filename_rejected(client: AsyncClient, db_s
     assert res2.status_code == 409
     assert "already been uploaded" in res2.json()["detail"].lower()
 
-async def test_duplicate_upload_attached_movie_rejected(client: AsyncClient, db_session: AsyncSession):
+async def test_duplicate_upload_attached_movie_rejected(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # Fake bytes: use the placeholder stream so the first upload completes, as a real one would.
+    from app.config import settings
+    monkeypatch.setattr(settings, "HLS_PLACEHOLDER_FALLBACK", True)
     token = await create_admin_token(client, db_session, "dup2@example.com")
     headers = {"Authorization": f"Bearer {token}"}
 

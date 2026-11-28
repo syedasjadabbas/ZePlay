@@ -17,15 +17,18 @@ from app.config import settings
 
 router = APIRouter()
 
-def build_video_response(video: Video) -> dict:
-    """Helper to convert Video model into VideoResponse payload with playback_url and hls_url."""
+def build_video_response(video: Video, include_internal: bool = True) -> dict:
+    """Helper to convert Video model into VideoResponse payload with playback_url and hls_url.
+
+    Server file paths and processing errors are only exposed to admins.
+    """
     hls_url = video.master_playlist_url if (video.master_playlist_url and video.status == "completed") else None
     return {
         "video_id": video.video_id,
         "movie_id": video.movie_id,
         "filename": video.filename,
         "original_filename": video.original_filename,
-        "storage_path": video.storage_path,
+        "storage_path": video.storage_path if include_internal else "",
         "file_size_bytes": video.file_size_bytes,
         "mime_type": video.mime_type,
         "duration_seconds": video.duration_seconds,
@@ -36,7 +39,7 @@ def build_video_response(video: Video) -> dict:
         "master_playlist_url": video.master_playlist_url,
         "playback_url": f"/api/videos/{video.video_id}/stream",
         "hls_url": hls_url,
-        "error_message": video.error_message,
+        "error_message": video.error_message if include_internal else None,
         "processing_progress": getattr(video, 'processing_progress', 0.0),
         "created_at": video.created_at,
         "updated_at": video.updated_at
@@ -118,9 +121,9 @@ async def trigger_hls_processing(
 @router.get("", response_model=List[VideoResponse])
 async def list_videos(
     db: AsyncSession = Depends(get_db),
-    current_user = Depends(deps.get_current_user)
+    current_user = Depends(deps.get_current_admin_user)
 ):
-    """List all ingested video assets."""
+    """List all ingested video assets (admin only)."""
     result = await db.execute(select(Video).order_by(Video.created_at.desc()))
     videos = result.scalars().all()
     return [build_video_response(v) for v in videos]
@@ -146,7 +149,7 @@ async def get_video(
 ):
     """Fetch metadata details for a specific video asset."""
     video = await video_storage_service.get_video_by_id(db, video_id)
-    return build_video_response(video)
+    return build_video_response(video, include_internal=bool(current_user.is_admin))
 
 @router.get("/{video_id}/stream")
 async def stream_video(
@@ -190,11 +193,12 @@ async def get_hls_master_playlist(
     playlist_path = os.path.join(hls_dir, "master.m3u8")
 
     if not os.path.exists(playlist_path):
-        # Auto-process if not yet processed
-        video = await video_processing_service.process_video_to_hls(db, video_id)
-        playlist_path = os.path.join(video.hls_path, "master.m3u8")
-
-    if not os.path.exists(playlist_path):
+        # Transcoding is an upload-time job; a viewer request must never start FFmpeg.
+        if video.status in ("uploaded", "queued", "processing"):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This video is still being processed. Please try again shortly."
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="HLS master playlist not found."

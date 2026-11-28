@@ -83,6 +83,13 @@ async def db_engine():
 
 
 @pytest.fixture(autouse=True)
+def _isolated_video_storage(tmp_path, monkeypatch):
+    """Uploads and HLS output go to a per-test temp folder, never the real backend/storage."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(tmp_path / "videos"))
+
+
+@pytest.fixture(autouse=True)
 def _disable_rate_limits(monkeypatch):
     """Most tests log in many times from one client; rate-limit tests re-enable it explicitly."""
     from app.config import settings

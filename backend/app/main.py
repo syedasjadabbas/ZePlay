@@ -50,6 +50,29 @@ static_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "st
 os.makedirs(static_path, exist_ok=True)
 app.mount("/static", StaticFiles(directory=static_path), name="static")
 
+async def _warn_if_schema_behind(conn, logger) -> None:
+    """Log loudly when the database is not at the latest Alembic revision."""
+    try:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+        backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        alembic_cfg = Config(os.path.join(backend_dir, "alembic.ini"))
+        alembic_cfg.set_main_option("script_location", os.path.join(backend_dir, "alembic"))
+        expected = set(ScriptDirectory.from_config(alembic_cfg).get_heads())
+        try:
+            rows = (await conn.execute(text("SELECT version_num FROM alembic_version"))).fetchall()
+            current = {r[0] for r in rows}
+        except Exception:
+            current = set()
+        if current != expected:
+            logger.error(
+                f"Database schema revision {sorted(current) or 'none'} does not match the code "
+                f"({sorted(expected)}). Run `alembic upgrade head` before serving traffic."
+            )
+    except Exception as e:
+        logger.warning(f"Could not compare database schema revision with migrations: {e}")
+
+
 @app.on_event("startup")
 async def startup_event():
     """Initialize cache service and validate database connection on application startup."""
@@ -61,13 +84,14 @@ async def startup_event():
         safe_db_url = "<unparseable DATABASE_URL>"
     logger.info(f"Database URL in use: {safe_db_url}")
     
-    # Validate database connectivity and ensure tables exist
+    # Validate database connectivity. The schema is owned by Alembic: tables are never
+    # created here, because create_all() made the database drift from the migration
+    # history (and later `alembic upgrade head` failed on tables that already existed).
     try:
-        from app.models import Base
-        async with engine.begin() as conn:
+        async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
-            await conn.run_sync(Base.metadata.create_all)
-        logger.info("Database connection validation and schema synchronization successful.")
+            await _warn_if_schema_behind(conn, logger)
+        logger.info("Database connection validation successful.")
     except Exception as e:
         logger.error(f"Database connection validation failed: {e}")
         

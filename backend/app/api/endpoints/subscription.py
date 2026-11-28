@@ -1,5 +1,4 @@
 import uuid
-from datetime import datetime, timezone
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,51 +17,9 @@ from app.schemas.subscription import (
 )
 from app.api import deps
 from app.services.audit_log_service import log_event
+from app.services import subscription_service
 
 router = APIRouter()
-
-
-# ---------------------------------------------------------------------------
-# Helper: fetch the named plan or raise 404
-# ---------------------------------------------------------------------------
-async def _get_plan_by_name(db: AsyncSession, name: str) -> SubscriptionPlan:
-    result = await db.execute(
-        select(SubscriptionPlan).filter(SubscriptionPlan.name == name.lower())
-    )
-    plan = result.scalars().first()
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Subscription plan '{name}' not found."
-        )
-    return plan
-
-
-# ---------------------------------------------------------------------------
-# Helper: get or create user subscription (safe for legacy users)
-# ---------------------------------------------------------------------------
-async def _get_or_create_subscription(db: AsyncSession, user: User) -> UserSubscription:
-    """Return the user's active subscription. Creates a Free one if missing."""
-    result = await db.execute(
-        select(UserSubscription).filter(UserSubscription.user_id == user.user_id)
-    )
-    sub = result.scalars().first()
-    if sub:
-        return sub
-
-    # Auto-create Free subscription for legacy users that predate Sprint 9
-    free_plan = await _get_plan_by_name(db, "free")
-    sub = UserSubscription(
-        user_id=user.user_id,
-        plan_id=free_plan.id,
-        status="active",
-        start_date=datetime.now(timezone.utc),
-        auto_renew=True,
-    )
-    db.add(sub)
-    await db.commit()
-    await db.refresh(sub)
-    return sub
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +42,7 @@ async def get_current_subscription(
 ):
     """Return the current user's active subscription with plan details."""
     if current_user.is_admin:
-        premium_plan = await _get_plan_by_name(db, "premium")
+        premium_plan = await subscription_service.get_plan_by_name(db, "premium")
         # Return a synthetic subscription object for admins with valid UUID fields
         admin_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, f"admin-{current_user.user_id}")
         return UserSubscription(
@@ -101,7 +58,7 @@ async def get_current_subscription(
             plan=premium_plan
         )
         
-    sub = await _get_or_create_subscription(db, current_user)
+    sub = await subscription_service.get_or_create_subscription(db, current_user)
     return sub
 
 
@@ -125,13 +82,13 @@ async def upgrade_subscription(
             detail="Admin accounts do not participate in subscriptions."
         )
 
-    new_plan = await _get_plan_by_name(db, upgrade_in.plan_name)
+    new_plan = await subscription_service.get_plan_by_name(db, upgrade_in.plan_name)
     if new_plan.name != "free":
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail=f"Upgrading to '{new_plan.name}' requires checkout. Use /api/payment/process."
         )
-    sub = await _get_or_create_subscription(db, current_user)
+    sub = await subscription_service.get_or_create_subscription(db, current_user)
 
     if sub.plan.name == new_plan.name and sub.status == "active":
         raise HTTPException(
@@ -139,14 +96,7 @@ async def upgrade_subscription(
             detail=f"You are already on the '{new_plan.name}' plan."
         )
 
-    sub.plan_id = new_plan.id
-    sub.status = "active"
-    sub.start_date = datetime.now(timezone.utc)
-    sub.end_date = None
-    sub.updated_at = datetime.now(timezone.utc)
-
-    # Keep legacy column in sync
-    current_user.subscription_plan = new_plan.name
+    subscription_service.activate_plan(current_user, sub, new_plan)
 
     await db.commit()
     await db.refresh(sub)
@@ -177,7 +127,7 @@ async def downgrade_subscription(
             detail="Admin accounts do not participate in subscriptions."
         )
 
-    new_plan = await _get_plan_by_name(db, downgrade_in.plan_name)
+    new_plan = await subscription_service.get_plan_by_name(db, downgrade_in.plan_name)
 
     # Count existing profiles
     count_result = await db.execute(
@@ -197,7 +147,7 @@ async def downgrade_subscription(
             )
         )
 
-    sub = await _get_or_create_subscription(db, current_user)
+    sub = await subscription_service.get_or_create_subscription(db, current_user)
 
     if sub.plan.name == new_plan.name and sub.status == "active":
         raise HTTPException(
@@ -205,14 +155,7 @@ async def downgrade_subscription(
             detail=f"You are already on the '{new_plan.name}' plan."
         )
 
-    sub.plan_id = new_plan.id
-    sub.status = "active"
-    sub.start_date = datetime.now(timezone.utc)
-    sub.end_date = None
-    sub.updated_at = datetime.now(timezone.utc)
-
-    # Keep legacy column in sync
-    current_user.subscription_plan = new_plan.name
+    subscription_service.activate_plan(current_user, sub, new_plan)
 
     await db.commit()
     await db.refresh(sub)
@@ -242,7 +185,7 @@ async def cancel_subscription(
             detail="Admin accounts do not participate in subscriptions."
         )
 
-    sub = await _get_or_create_subscription(db, current_user)
+    sub = await subscription_service.get_or_create_subscription(db, current_user)
 
     if sub.status == "cancelled":
         raise HTTPException(
@@ -250,13 +193,7 @@ async def cancel_subscription(
             detail="Your subscription is already cancelled."
         )
 
-    sub.status = "cancelled"
-    sub.auto_renew = False
-    sub.end_date = datetime.now(timezone.utc)
-    sub.updated_at = datetime.now(timezone.utc)
-
-    # Keep legacy column in sync
-    current_user.subscription_plan = "free"
+    subscription_service.cancel_subscription(current_user, sub)
 
     await db.commit()
     await db.refresh(sub)

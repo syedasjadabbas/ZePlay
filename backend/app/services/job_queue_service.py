@@ -111,6 +111,22 @@ class JobQueueService:
             except Exception:
                 pass
 
+    async def has_active_workers(self) -> bool:
+        """True when Redis is up and at least one worker heartbeat is fresh (heartbeats expire after 30s).
+
+        Jobs are only handed to the Redis queue when a worker can pick them up; an
+        in-memory queue inside the API process has no consumer.
+        """
+        client = await cache.get_client()
+        if not (client and cache._redis_available):
+            return False
+        try:
+            async for _ in client.scan_iter(match=f"{HEARTBEAT_PREFIX}*", count=100):
+                return True
+        except Exception as e:
+            logger.warning(f"[QUEUE] Could not check worker heartbeats: {e}")
+        return False
+
     async def get_queue_stats(self) -> Dict[str, Any]:
         """Returns queue statistics for health/observability."""
         client = await cache.get_client()

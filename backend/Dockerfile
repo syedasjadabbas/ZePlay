@@ -5,9 +5,10 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Install netcat for wait-for-db healthchecking
+# netcat for wait-for-db healthchecking; ffmpeg for HLS transcoding (without it every
+# upload fails processing)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends netcat-openbsd \
+    && apt-get install -y --no-install-recommends netcat-openbsd ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Install dependencies

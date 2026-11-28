@@ -150,6 +150,16 @@ class CacheService:
             "expires_at": time.time() + ttl
         }
 
+    async def delete(self, key: str) -> None:
+        """Remove a single key."""
+        if await self._check_redis():
+            try:
+                await self._redis_client.delete(key)
+            except Exception as e:
+                logger.warning(f"Redis delete error on key '{key}': {e}")
+                self._redis_available = False
+        self._memory_cache.pop(key, None)
+
     async def incr(self, key: str, ttl: int) -> int:
         """Atomically increment a counter; the TTL starts on the first increment (fixed window)."""
         if await self._check_redis():

@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # Short-lived, video-scoped token embedded in HLS/MP4 URLs (never the account token)
     PLAYBACK_TOKEN_EXPIRE_MINUTES: int = 360
 
+    # Dev/test only: when FFmpeg is missing or fails, publish a placeholder test-pattern
+    # stream instead of marking the video failed. Never enable in production.
+    HLS_PLACEHOLDER_FALLBACK: bool = False
+
     # Brute-force protection for auth, OTP and PIN endpoints
     RATE_LIMIT_ENABLED: bool = True
 

@@ -12,6 +12,7 @@ Create a `.env` file in the `backend/` directory using the following keys:
 | `DATABASE_URL` | SQLAlchemy-compatible database connection string | `sqlite+aiosqlite:///./local_zeplay.db` | `postgresql+asyncpg://<user>:<password>@<host>:<port>/<db>` |
 | `JWT_SECRET_KEY` | Hex secret key used to sign JWT session tokens. **Required**; the server refuses to start with a key under 32 chars or a published example key | *Generate one* (`openssl rand -hex 32`) | *Generate a strong secret* (`openssl rand -hex 32`) |
 | `GOOGLE_CLIENT_ID` | OAuth client ID; Google ID tokens must be issued for this audience | — | Same value as the frontend `VITE_GOOGLE_CLIENT_ID` |
+| `HLS_PLACEHOLDER_FALLBACK` | Dev/test only: publish a placeholder test-pattern stream when FFmpeg is missing or fails, instead of marking the upload failed | `false` | `false` |
 | `RATE_LIMIT_ENABLED` | Throttle login, OTP, password-reset and PIN attempts | `true` | `true` |
 | `PLAYBACK_TOKEN_EXPIRE_MINUTES` | Lifetime of the video-scoped token placed in media URLs | `360` | `360` |
 | `CORS_ORIGINS` | Extra allowed browser origins (comma-separated); `FRONTEND_URL` is always allowed | — | — |

@@ -51,6 +51,26 @@ services:
     volumes:
       - ./backend:/app
 
+  # Transcoding worker: picks HLS jobs off the Redis queue so the API never runs FFmpeg.
+  # Shares ./backend (and therefore storage/) with the API container.
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: zeplay-worker
+    entrypoint: ["python", "-m", "app.worker"]
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/zeplay
+      - REDIS_URL=redis://redis:6379/0
+      - REDIS_ENABLED=true
+    depends_on:
+      backend:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
   frontend:
     build:
       context: ./frontend

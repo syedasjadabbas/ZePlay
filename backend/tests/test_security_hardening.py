@@ -228,3 +228,94 @@ async def test_cors_rejects_arbitrary_origins(client: AsyncClient):
 
     local = await client.options("/api/health", headers={"Origin": "http://localhost:5173", **preflight})
     assert local.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+# --- Video pipeline honesty and privacy -------------------------------------------
+
+async def test_untranscodable_upload_is_marked_failed_not_completed(client: AsyncClient, db_session: AsyncSession, storage_root):
+    """Without the dev placeholder flag, a file FFmpeg can't process must end up 'failed'."""
+    import io
+    assert settings.HLS_PLACEHOLDER_FALLBACK is False
+    token = await _admin_token(client, db_session, "honest_pipeline@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    files = {"file": ("garbage.mp4", io.BytesIO(b"ftypisom" + b"\x00" * 1000), "video/mp4")}
+    up = await client.post("/api/videos/admin/upload", files=files, headers=headers)
+    assert up.status_code == 201
+    detail = await client.get(f"/api/videos/{up.json()['video_id']}", headers=headers)
+    assert detail.json()["status"] == "failed"
+    assert detail.json()["error_message"]
+    # HLS output lands under the storage root, never next to a (possibly foreign) source path
+    assert (storage_root / f"{up.json()['video_id']}_hls").is_dir()
+
+
+async def test_playback_never_starts_a_transcode(client: AsyncClient, db_session: AsyncSession, storage_root, monkeypatch):
+    from app.services import video_processing_service
+
+    async def must_not_run(*args, **kwargs):
+        raise AssertionError("playback request started a transcode")
+
+    monkeypatch.setattr(video_processing_service, "process_video_to_hls", must_not_run)
+    token = await _admin_token(client, db_session, "no_inline_transcode@example.com")
+    video = Video(
+        filename="pending.mp4", original_filename="pending.mp4",
+        storage_path=str(storage_root / "pending.mp4"), file_size_bytes=1,
+        mime_type="video/mp4", status="processing",
+    )
+    db_session.add(video)
+    await db_session.commit()
+    res = await client.get(
+        f"/api/videos/{video.video_id}/hls/master.m3u8", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert res.status_code == 409
+
+
+async def test_uploads_go_to_worker_queue_when_a_worker_is_alive(monkeypatch):
+    from app.services import video_processing_service
+    from app.services.job_queue_service import job_queue
+    enqueued = []
+
+    async def alive():
+        return True
+
+    async def fake_enqueue(video_id, retry_count=0):
+        enqueued.append(video_id)
+        return True
+
+    async def must_not_run(*args, **kwargs):
+        raise AssertionError("API process transcoded although a worker is alive")
+
+    monkeypatch.setattr(job_queue, "has_active_workers", alive)
+    monkeypatch.setattr(job_queue, "enqueue_job", fake_enqueue)
+    monkeypatch.setattr(video_processing_service, "process_video_to_hls", must_not_run)
+    vid = uuid.uuid4()
+    await video_processing_service.process_video_in_background(vid)
+    assert enqueued == [vid]
+
+
+async def test_non_admins_cannot_list_videos_or_see_server_paths(client: AsyncClient, db_session: AsyncSession, storage_root):
+    email = "path_peeker@example.com"
+    await _register(client, email)
+    await client.post("/api/auth/verify-email", json={"email": email, "token": await _code_for(db_session, email)})
+    login = await client.post("/api/auth/login", data={"username": email, "password": "Password123!"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    video = await _video_with_hls(db_session, storage_root)
+
+    assert (await client.get("/api/videos", headers=headers)).status_code == 403
+    detail = await client.get(f"/api/videos/{video.video_id}", headers=headers)
+    assert detail.status_code == 200
+    assert detail.json()["storage_path"] == ""
+
+
+async def test_payment_lock_is_released_after_a_failed_attempt(client: AsyncClient, db_session: AsyncSession):
+    email = "lock_release@example.com"
+    await _register(client, email)
+    await client.post("/api/auth/verify-email", json={"email": email, "token": await _code_for(db_session, email)})
+    login = await client.post("/api/auth/login", data={"username": email, "password": "Password123!"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    card = {"cardholder_name": "Lock Test", "expiry": "12/30", "cvv": "123", "plan_name": "premium"}
+
+    declined = await client.post("/api/payment/process", json={**card, "card_number": "4000 0000 0000 0002"}, headers=headers)
+    assert declined.status_code == 400
+    # Retrying straight away must not be blocked by a stale "in progress" lock
+    ok = await client.post("/api/payment/process", json={**card, "card_number": "4242 4242 4242 4242"}, headers=headers)
+    assert ok.status_code == 200
