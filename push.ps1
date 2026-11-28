@@ -7,7 +7,7 @@ param(
     [string]$Message
 )
 
-Set-Location "e:\WEBS & APPS\ZePlay"
+Set-Location $PSScriptRoot
 
 git add -A
 $status = git status --short
@@ -17,6 +17,6 @@ if (-not $status) {
 }
 
 git commit -m $Message
-git push origin master
+git push origin main
 
 Write-Host "`n✅ Pushed to https://github.com/syedasjadabbas/ZePlay" -ForegroundColor Green
