@@ -2,6 +2,9 @@ import os
 
 # Tests must not depend on a developer's local .env for the signing key.
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-jwt-secret-" + "0" * 40)
+# The suite swaps in its own in-memory engine; this only satisfies required settings
+# so `pytest` works without a backend/.env.
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 import asyncio
 import uuid
